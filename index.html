@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>海報文字工具｜可拖曳文字</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <style>
+        * { user-select: none; }
+        body {
+            font-family: "Microsoft JhengHei", "Segoe UI", "Noto Sans TC", sans-serif;
+            display: flex;
+            flex-wrap: wrap;
+            padding: 24px;
+            background-color: #eef2f7;
+            gap: 28px;
+            justify-content: center;
+            align-items: flex-start;
+        }
+        .control-panel {
+            width: 320px;
+            background: white;
+            border-radius: 28px;
+            padding: 22px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.1);
+        }
+        h2 {
+            margin-top: 0;
+            color: #1a5d7d;
+            border-left: 4px solid #2aa9c9;
+            padding-left: 14px;
+        }
+        .control-group { margin-bottom: 1.2rem; }
+        label {
+            font-weight: bold;
+            color: #2c5a72;
+            font-size: 0.8rem;
+            display: block;
+            margin-bottom: 6px;
+        }
+        select, textarea, input[type="range"] {
+            width: 100%;
+            padding: 8px 12px;
+            border: 1px solid #cbdde6;
+            border-radius: 60px;
+            font-size: 0.85rem;
+            background: white;
+            box-sizing: border-box;
+        }
+        textarea {
+            border-radius: 20px;
+            resize: vertical;
+            font-family: inherit;
+        }
+        button {
+            width: 100%;
+            padding: 10px;
+            background: #2c7f9e;
+            color: white;
+            border: none;
+            border-radius: 60px;
+            font-weight: bold;
+            cursor: pointer;
+            margin-top: 8px;
+        }
+        button.pdf-btn { background: #1d5e7a; }
+        button:hover { opacity: 0.85; }
+        .hint {
+            background: #eef3f8;
+            border-radius: 20px;
+            padding: 8px;
+            font-size: 0.7rem;
+            color: #2f627e;
+            margin-top: 12px;
+            text-align: center;
+        }
+        .status {
+            font-size: 0.7rem;
+            margin-top: 6px;
+            padding: 4px 8px;
+            border-radius: 20px;
+            background: #f0f6fa;
+            display: inline-block;
+        }
+        .poster-container {
+            position: relative;
+            width: 1000px;
+            height: 707px;
+            border-radius: 24px;
+            box-shadow: 0 12px 28px rgba(0,0,0,0.2);
+            overflow: hidden;
+            background-color: #d9e2ec;
+        }
+        .bg-image {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        .text-overlay {
+            position: absolute;
+            cursor: move;
+            white-space: pre-wrap;
+            text-align: center;
+            font-weight: bold;
+            line-height: 1.4;
+            color: #2b8296;
+            font-size: 36px;
+            text-shadow: -2px -2px 0 #fff, 2px -2px 0 #fff, -2px 2px 0 #fff, 2px 2px 0 #fff, 0px 2px 5px rgba(0,0,0,0.15);
+            background: transparent;
+            padding: 4px 8px;
+            max-width: 380px;
+            z-index: 10;
+        }
+        /* 中文版初始位置：稍向右 */
+        .text-overlay.zh-position {
+            left: 35px;
+            top: 75px;
+        }
+        /* 英文版初始位置：稍向左、上移 */
+        .text-overlay.en-position {
+            left: 5px;
+            top: 65px;
+        }
+        .text-overlay:active { cursor: grabbing; }
+        @media (max-width:1100px) {
+            .poster-container { width: 100%; height: auto; aspect-ratio: 1000 / 707; }
+        }
+    </style>
+</head>
+<body>
+<div class="control-panel">
+    <h2>✋ 可拖曳文字工具</h2>
+    <div class="control-group">
+        <label>🌐 語言版本</label>
+        <select id="langSelect">
+            <option value="zh">🇹🇼 中文版</option>
+            <option value="en">🇬🇧 英文版</option>
+        </select>
+    </div>
+    <div class="control-group">
+        <label>✏️ 自訂文字</label>
+        <textarea id="textInput" rows="3">培愛學校限定套餐：
+食物連飲品</textarea>
+    </div>
+    <div class="control-group">
+        <label>🔠 文字大小 <span id="sizeValue">36px</span></label>
+        <input type="range" id="fontSizeSlider" min="18" max="80" value="36" step="1">
+    </div>
+    <button id="exportJpgBtn">📸 匯出 JPG</button>
+    <button id="exportPdfBtn" class="pdf-btn">📄 匯出 PDF</button>
+    <div class="hint">
+        💡 您可以自由拖曳文字
+    </div>
+    <div id="zhStatus" class="status">中文圖片：偵測中...</div>
+    <div id="enStatus" class="status">英文圖片：偵測中...</div>
+</div>
+<div id="poster" class="poster-container">
+    <img id="bgImage" class="bg-image" alt="背景">
+    <div id="previewText" class="text-overlay zh-position">培愛學校限定套餐：<br>食物連飲品</div>
+</div>
+
+<script>
+    (function() {
+        // DOM 元素
+        const langSelect = document.getElementById('langSelect');
+        const textInput = document.getElementById('textInput');
+        const previewDiv = document.getElementById('previewText');
+        const fontSizeSlider = document.getElementById('fontSizeSlider');
+        const sizeSpan = document.getElementById('sizeValue');
+        const bgImage = document.getElementById('bgImage');
+        const posterContainer = document.getElementById('poster');
+        const zhStatus = document.getElementById('zhStatus');
+        const enStatus = document.getElementById('enStatus');
+        
+        // 圖片路徑
+        const imagePaths = {
+            zh: "Food_Science_posterCN.jpg",
+            en: "Food_Science_posterEN.jpg"
+        };
+        
+        let imagesLoaded = { zh: false, en: false };
+        let currentLang = "zh";
+        
+        // 預設文字
+        const defaultTexts = {
+            zh: "培愛學校限定套餐：\n食物連飲品",
+            en: "Pui Oi School Exclusive Combo:\nDishes & Drinks"
+        };
+        
+        // 儲存自訂文字
+        let customTexts = {
+            zh: textInput.value,
+            en: defaultTexts.en
+        };
+        
+        if (customTexts.zh.trim() === "") {
+            customTexts.zh = defaultTexts.zh;
+            textInput.value = defaultTexts.zh;
+        }
+        
+        // ----- 載入圖片 -----
+        function tryLoadImage(lang) {
+            const path = imagePaths[lang];
+            const img = new Image();
+            img.onload = () => {
+                imagesLoaded[lang] = true;
+                if (lang === 'zh') zhStatus.innerHTML = `✅ 中文圖片已載入：${path}`;
+                else enStatus.innerHTML = `✅ 英文圖片已載入：${path}`;
+                if (currentLang === lang) {
+                    bgImage.src = path;
+                    bgImage.style.display = "block";
+                    posterContainer.style.backgroundColor = "transparent";
+                }
+            };
+            img.onerror = () => {
+                imagesLoaded[lang] = false;
+                if (lang === 'zh') zhStatus.innerHTML = `❌ 找不到 ${path}，請確認檔案存在`;
+                else enStatus.innerHTML = `❌ 找不到 ${path}，請確認檔案存在`;
+                if (currentLang === lang) {
+                    bgImage.style.display = "none";
+                    posterContainer.style.backgroundColor = "#d9e2ec";
+                }
+            };
+            img.src = path;
+        }
+        
+        function switchBackground(lang) {
+            if (imagesLoaded[lang] && imagePaths[lang]) {
+                bgImage.src = imagePaths[lang];
+                bgImage.style.display = "block";
+                posterContainer.style.backgroundColor = "transparent";
+            } else {
+                bgImage.style.display = "none";
+                posterContainer.style.backgroundColor = "#d9e2ec";
+                if (!imagesLoaded[lang] && imagePaths[lang]) tryLoadImage(lang);
+            }
+        }
+        
+        // 切換語言時一併調整文字初始位置樣式
+        function updateTextPosition(lang) {
+            if (lang === 'zh') {
+                previewDiv.classList.remove('en-position');
+                previewDiv.classList.add('zh-position');
+            } else {
+                previewDiv.classList.remove('zh-position');
+                previewDiv.classList.add('en-position');
+            }
+        }
+        
+        // 文字同步
+        function updatePreview() {
+            if (!customTexts[currentLang] || customTexts[currentLang].trim() === "") {
+                customTexts[currentLang] = defaultTexts[currentLang];
+            }
+            textInput.value = customTexts[currentLang];
+            previewDiv.innerHTML = customTexts[currentLang].replace(/\n/g, '<br>');
+        }
+        
+        function saveCurrentText() {
+            customTexts[currentLang] = textInput.value;
+            previewDiv.innerHTML = customTexts[currentLang].replace(/\n/g, '<br>');
+        }
+        
+        function switchLanguage(lang) {
+            saveCurrentText();
+            currentLang = lang;
+            updatePreview();
+            updateTextPosition(currentLang);
+            switchBackground(currentLang);
+        }
+        
+        function updateFontSize() {
+            const val = fontSizeSlider.value;
+            previewDiv.style.fontSize = val + "px";
+            sizeSpan.innerText = val + "px";
+        }
+        
+        // 拖曳功能 (拖曳後位置會保留，不因語言切換而重置)
+        let isDragging = false, startX, startY, initialLeft, initialTop;
+        function onMouseDown(e) {
+            e.preventDefault();
+            isDragging = true;
+            startX = e.clientX;
+            startY = e.clientY;
+            initialLeft = previewDiv.offsetLeft;
+            initialTop = previewDiv.offsetTop;
+            previewDiv.style.cursor = 'grabbing';
+        }
+        function onMouseMove(e) {
+            if (!isDragging) return;
+            e.preventDefault();
+            let dx = e.clientX - startX, dy = e.clientY - startY;
+            let newLeft = initialLeft + dx, newTop = initialTop + dy;
+            const containerRect = posterContainer.getBoundingClientRect();
+            const textRect = previewDiv.getBoundingClientRect();
+            newLeft = Math.min(Math.max(0, newLeft), containerRect.width - textRect.width);
+            newTop = Math.min(Math.max(0, newTop), containerRect.height - textRect.height);
+            previewDiv.style.left = newLeft + "px";
+            previewDiv.style.top = newTop + "px";
+            // 拖曳時移除固定的 class 位置樣式，改用內嵌 style
+            previewDiv.classList.remove('zh-position', 'en-position');
+        }
+        function onMouseUp() { isDragging = false; previewDiv.style.cursor = 'grab'; }
+        
+        // 匯出
+        async function exportAsJPG() {
+            try {
+                const canvas = await html2canvas(posterContainer, { scale: 2.5, backgroundColor: '#ffffff', useCORS: false });
+                const link = document.createElement('a');
+                link.download = `poster_${currentLang}.jpg`;
+                link.href = canvas.toDataURL('image/jpeg', 0.92);
+                link.click();
+            } catch(err) { alert("匯出失敗: " + err.message); }
+        }
+        async function exportAsPDF() {
+            try {
+                const canvas = await html2canvas(posterContainer, { scale: 2.5, backgroundColor: '#ffffff', useCORS: false });
+                const imgData = canvas.toDataURL('image/jpeg', 1.0);
+                const { jsPDF } = window.jspdf;
+                const orientation = canvas.width > canvas.height ? 'l' : 'p';
+                const pdf = new jsPDF({ orientation, unit: 'px', format: [canvas.width, canvas.height] });
+                pdf.addImage(imgData, 'JPEG', 0, 0, canvas.width, canvas.height);
+                pdf.save(`poster_${currentLang}.pdf`);
+            } catch(err) { alert("匯出失敗: " + err.message); }
+        }
+        
+        // 事件綁定
+        langSelect.addEventListener('change', e => switchLanguage(e.target.value));
+        textInput.addEventListener('input', saveCurrentText);
+        fontSizeSlider.addEventListener('input', updateFontSize);
+        document.getElementById('exportJpgBtn').addEventListener('click', exportAsJPG);
+        document.getElementById('exportPdfBtn').addEventListener('click', exportAsPDF);
+        previewDiv.addEventListener('mousedown', onMouseDown);
+        window.addEventListener('mousemove', onMouseMove);
+        window.addEventListener('mouseup', onMouseUp);
+        
+        // 初始化
+        tryLoadImage('zh');
+        tryLoadImage('en');
+        // 設定初始位置 (中文版使用 .zh-position 樣式)
+        previewDiv.classList.add('zh-position');
+        previewDiv.style.left = '';   // 確保樣式表控制
+        previewDiv.style.top = '';
+        previewDiv.style.cursor = "grab";
+        updateFontSize();
+        // 確保自訂文字正確
+        customTexts.zh = textInput.value;
+        if (!customTexts.zh || customTexts.zh.trim() === "") customTexts.zh = defaultTexts.zh;
+        customTexts.en = defaultTexts.en;
+        switchLanguage("zh");
+    })();
+</script>
+</body>
+</html>
